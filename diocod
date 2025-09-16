@@ -1,0 +1,115 @@
+#Configuração do Ambiente e Bibliotecas
+
+import numpy as np
+import tensorflow as tf
+from tensorflow.keras.applications.vgg16 import VGG16, preprocess_input
+from tensorflow.keras.preprocessing import image
+from tensorflow.keras.models import Model
+from sklearn.metrics.pairwise import cosine_similarity
+import os
+import glob
+import matplotlib.pyplot as plt
+from PIL import Image
+
+#Preparar o Dataset
+
+from google.colab import drive
+drive.mount('/content/drive')
+# Exemplo de caminho, ajuste para o seu Google Drive
+IMAGE_PATH = '/content/drive/MyDrive/datasets/fashion_products/images/'
+
+# Pega o caminho de todos os arquivos .jpg na pasta
+image_files = glob.glob(os.path.join(IMAGE_PATH, '*.jpg'))
+
+print(f"Encontradas {len(image_files)} imagens.")
+
+#Carregar o Modelo de Extração de Features
+
+base_model = VGG16(weights='imagenet', include_top=True)
+
+model = Model(inputs=base_model.input, outputs=base_model.get_layer('fc2').output)
+
+print("Modelo VGG16 carregado para extração de features.")
+
+#Extrair as Features de Todas as Imagens
+
+def preprocess_image(img_path):
+    """Carrega e pré-processa uma imagem para o modelo VGG16."""
+    img = image.load_img(img_path, target_size=(224, 224))
+    x = image.img_to_array(img)
+    x = np.expand_dims(x, axis=0)
+    x = preprocess_input(x)
+    return x
+
+def extract_features(model, img_path):
+    """Extrai o vetor de features de uma imagem."""
+    img = preprocess_image(img_path)
+    features = model.predict(img, verbose=0)
+    return features.flatten()
+
+all_features = {}
+all_image_paths = []
+
+print("Iniciando extração de features... Isso pode levar um tempo.")
+for i, img_path in enumerate(image_files):
+    if i % 50 == 0:
+        print(f"Processando imagem {i}/{len(image_files)}")
+    try:
+        features = extract_features(model, img_path)
+        all_features[img_path] = features
+        all_image_paths.append(img_path)
+    except Exception as e:
+        print(f"Erro ao processar a imagem {img_path}: {e}")
+
+print("Extração de features concluída!")
+
+#Construir a Função de Recomendação
+
+feature_matrix = np.array(list(all_features.values()))
+
+def recommend_products(input_image_path, model, all_features, all_image_paths, top_n=5):
+    """
+    Recebe uma imagem de entrada e retorna as N imagens mais similares.
+    """
+
+    input_features = extract_features(model, input_image_path)
+    input_features = input_features.reshape(1, -1)
+
+
+    similarities = cosine_similarity(input_features, feature_matrix)
+
+
+    similar_indices = similarities[0].argsort()[-top_n-1:-1][::-1]
+
+    recommendations = []
+    for idx in similar_indices:
+        recommendations.append(all_image_paths[idx])
+
+    return recommendations
+
+def plot_recommendations(input_image_path, recommended_paths):
+    """Plota a imagem de entrada e suas recomendações."""
+    plt.figure(figsize=(12, 6))
+
+    plt.subplot(1, len(recommended_paths) + 1, 1)
+    plt.imshow(Image.open(input_image_path))
+    plt.title("Produto Buscado")
+    plt.axis('off')
+
+    for i, rec_path in enumerate(recommended_paths):
+        plt.subplot(1, len(recommended_paths) + 1, i + 2)
+        plt.imshow(Image.open(rec_path))
+        plt.title(f"Rec. {i+1}")
+        plt.axis('off')
+
+    plt.tight_layout()
+    plt.show()
+
+#Testar o Sistema!
+
+# Escolha uma imagem aleatória para testar
+test_image_path = np.random.choice(image_files)
+
+recommendations = recommend_products(test_image_path, model, all_features, all_image_paths, top_n=5)
+
+plot_recommendations(test_image_path, recommendations)
